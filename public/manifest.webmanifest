@@ -1,0 +1,10 @@
+{
+  "name": "Ad Astra Clinical Triage & OPD Care",
+  "short_name": "Ad Astra",
+  "description": "Multilingual AI clinical triage, lab report interpreter, and hospital OPD booking platform.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#081020",
+  "theme_color": "#0F6E6E",
+  "orientation": "portrait-primary"
+}

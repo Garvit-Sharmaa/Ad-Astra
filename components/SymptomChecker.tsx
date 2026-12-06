@@ -1,6 +1,13 @@
-
 import { useState, useRef, useEffect, useCallback } from 'react';
-import { handleSymptomChat } from '../services/geminiService';
+import { handleSymptomChat } from '../services/AIService';
+import {
+  isSpeechRecognitionSupported,
+  isSpeechSynthesisSupported,
+  startVoiceInput,
+  speakText,
+  stopSpeaking,
+  VoiceCaptureHandle,
+} from '../services/voiceService';
 import { ChatMessage, TriageResultData, View } from '../types';
 import { useTranslation } from 'react-i18next';
 
@@ -11,13 +18,44 @@ interface SymptomCheckerProps {
 }
 
 const EMERGENCY_KEYWORDS = [
-    'chest pain', 'heart attack', 'stroke', 'severe bleeding',
-    'trouble breathing', 'cannot breathe', 'can\'t breathe',
-    'unconscious', 'seizure', 'severe head injury', 'coughing blood',
-    'suicide', 'kill myself', 'passed out', 'choking'
+  'chest pain',
+  'heart attack',
+  'stroke',
+  'severe bleeding',
+  'trouble breathing',
+  'cannot breathe',
+  "can't breathe",
+  'unconscious',
+  'seizure',
+  'severe head injury',
+  'coughing blood',
+  'suicide',
+  'kill myself',
+  'passed out',
+  'choking',
+  // Hindi emergency keywords
+  'सीने में दर्द',
+  'दिल का दौरा',
+  'सांस लेने में तकलीफ',
+  'बेहोश',
+  'खून की उल्टी',
+  'आत्महत्या',
 ];
 
+const NEGATION_PATTERN = /\b(no|not|without|don'?t have|never|denies)\s+(any\s+)?(chest pain|heart attack|stroke|severe bleeding|trouble breathing|seizure|coughing blood|choking)\b/i;
+const BOOKING_INTENT_PATTERN = /\b(book\s+(an?\s+)?(opd\s+)?appointment|find\s+(a\s+)?hospital|schedule\s+(an?\s+)?appointment)\b/i;
+
+const INITIAL_PROMPT = 'Hello, start our medical triage session.';
 const CHAT_SESSION_KEY = 'symptomChatSession';
+
+const hasEmergencySignal = (text: string): boolean => {
+  const lower = text.toLowerCase();
+  if (NEGATION_PATTERN.test(lower)) {
+    const stripped = lower.replace(NEGATION_PATTERN, '');
+    return EMERGENCY_KEYWORDS.some((kw) => stripped.includes(kw));
+  }
+  return EMERGENCY_KEYWORDS.some((kw) => lower.includes(kw));
+};
 
 const SymptomChecker = ({ onBack, onAnalysisComplete, onNavigate }: SymptomCheckerProps) => {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -26,55 +64,85 @@ const SymptomChecker = ({ onBack, onAnalysisComplete, onNavigate }: SymptomCheck
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [chatHistory, setChatHistory] = useState<any[]>([]);
   const [isEmergency, setIsEmergency] = useState(false);
+  const [isListening, setIsListening] = useState(false);
+  const [autoSpeak, setAutoSpeak] = useState(false);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const voiceHandleRef = useRef<VoiceCaptureHandle | null>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
   const { t, i18n } = useTranslation();
+  const canUseMic = isSpeechRecognitionSupported();
+  const canSpeak = isSpeechSynthesisSupported();
   const messagesRef = useRef(messages);
   const chatHistoryRef = useRef(chatHistory);
+  const isCompletedRef = useRef(false);
+  const initCalledForLangRef = useRef<string | null>(null);
 
-  // Keep refs in sync so the cleanup closure reads fresh values
-  useEffect(() => { messagesRef.current = messages; }, [messages]);
-  useEffect(() => { chatHistoryRef.current = chatHistory; }, [chatHistory]);
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
+  useEffect(() => {
+    chatHistoryRef.current = chatHistory;
+  }, [chatHistory]);
 
   const scrollToBottom = useCallback(() => {
     setTimeout(() => {
-        chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-    }, 100);
+      chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }, 80);
   }, []);
 
-  // Persist session to sessionStorage on unmount
   useEffect(() => {
     return () => {
-      if (messagesRef.current.length > 0) {
-        sessionStorage.setItem(CHAT_SESSION_KEY, JSON.stringify({
-          lang: i18n.language,
-          messages: messagesRef.current,
-          chatHistory: chatHistoryRef.current,
-        }));
+      voiceHandleRef.current?.stop();
+      stopSpeaking();
+      if (!isCompletedRef.current && messagesRef.current.length > 0) {
+        sessionStorage.setItem(
+          CHAT_SESSION_KEY,
+          JSON.stringify({
+            lang: i18n.language,
+            messages: messagesRef.current,
+            chatHistory: chatHistoryRef.current,
+          })
+        );
       }
     };
   }, [i18n.language]);
 
-  const clearSession = () => {
+  const startFreshSession = useCallback(async () => {
     sessionStorage.removeItem(CHAT_SESSION_KEY);
+    isCompletedRef.current = false;
     setMessages([]);
     setChatHistory([]);
     setSuggestions([]);
-    // Re-trigger init by using a key prop trick isn't available here,
-    // so we just call init inline.
     setIsLoading(true);
-    handleSymptomChat('Hello, start our medical triage session.', i18n.language).then(res => {
-      if (res.text) {
-        setMessages([{ sender: 'ai', text: res.text }]);
-        setChatHistory([{ role: 'model', parts: [{ text: res.text }] }]);
+    try {
+      const initialResponse = await handleSymptomChat(INITIAL_PROMPT, i18n.language);
+      if (initialResponse.text) {
+        setMessages([{ sender: 'ai', text: initialResponse.text }]);
+        setChatHistory([
+          { role: 'user', parts: [{ text: INITIAL_PROMPT }] },
+          { role: 'model', parts: [{ text: initialResponse.text }] },
+        ]);
       }
-      if (res.suggestions) setSuggestions(res.suggestions);
-    }).catch(() => {
-      setMessages([{ sender: 'ai', text: "I'm having trouble connecting. Please check your internet." }]);
-    }).finally(() => { setIsLoading(false); scrollToBottom(); });
-  };
+      if (initialResponse.suggestions) {
+        setSuggestions(initialResponse.suggestions);
+      }
+    } catch {
+      setMessages([
+        {
+          sender: 'ai',
+          text: 'Unable to connect to the triage service right now. Please check your connection and try again.',
+        },
+      ]);
+    } finally {
+      setIsLoading(false);
+      scrollToBottom();
+    }
+  }, [i18n.language, scrollToBottom]);
 
   useEffect(() => {
-    // Try to restore a saved session for the current language
+    if (initCalledForLangRef.current === i18n.language) return;
+    initCalledForLangRef.current = i18n.language;
+
     const saved = sessionStorage.getItem(CHAT_SESSION_KEY);
     if (saved) {
       try {
@@ -84,216 +152,318 @@ const SymptomChecker = ({ onBack, onAnalysisComplete, onNavigate }: SymptomCheck
           setChatHistory(parsed.chatHistory || []);
           setIsLoading(false);
           scrollToBottom();
-          return; // Skip fresh AI greeting
+          return;
         }
-      } catch (_) { /* ignore parse errors */ }
+      } catch {
+        sessionStorage.removeItem(CHAT_SESSION_KEY);
+      }
     }
 
-    // No valid saved session — start fresh
-    setIsLoading(true);
-    const initChat = async () => {
-      try {
-        const initialResponse = await handleSymptomChat('Hello, start our medical triage session.', i18n.language);
-        if (initialResponse.text) {
-          setMessages([{ sender: 'ai', text: initialResponse.text }]);
-          setChatHistory([{ role: 'model', parts: [{ text: initialResponse.text }] }]);
-        }
-        if (initialResponse.suggestions) {
-          setSuggestions(initialResponse.suggestions);
-        }
-      } catch (error) {
-         setMessages([{ sender: 'ai', text: "I'm having trouble connecting. Please check your internet." }]);
-      } finally {
-        setIsLoading(false);
-        scrollToBottom();
-      }
-    };
-    initChat();
-  }, [i18n.language, scrollToBottom]);
+    startFreshSession();
+  }, [i18n.language, scrollToBottom, startFreshSession]);
 
   const sendMessage = async (messageText: string) => {
-    if (!messageText.trim() || isLoading) return;
+    const trimmed = messageText.trim();
+    if (!trimmed || isLoading) return;
 
-    // 🚨 EMERGENCY HARD STOP CHECK 🚨
-    const lowerInput = messageText.toLowerCase();
-    const isEmergencyInput = EMERGENCY_KEYWORDS.some(keyword => lowerInput.includes(keyword));
-
-    if (isEmergencyInput) {
-        setIsEmergency(true);
-        // We still show the user's message so they know it was registered, but stop the flow.
-        setMessages(prev => [...prev, { sender: 'user', text: messageText }]);
-        return;
+    if (hasEmergencySignal(trimmed)) {
+      setIsEmergency(true);
+      setMessages((prev) => [...prev, { sender: 'user', text: trimmed }]);
+      setInput('');
+      return;
     }
 
-    // Check for special action suggestions
-    if (lowerInput.includes('book') || lowerInput.includes('appointment') || lowerInput.includes('find hospital')) {
-        onNavigate(View.Booking);
-        return;
+    if (BOOKING_INTENT_PATTERN.test(trimmed)) {
+      onNavigate(View.Booking);
+      return;
     }
 
-    const userMessage: ChatMessage = { sender: 'user', text: messageText };
-    setMessages(prev => [...prev, userMessage]);
+    setMessages((prev) => [...prev, { sender: 'user', text: trimmed }]);
     setInput('');
     setIsLoading(true);
     setSuggestions([]);
     scrollToBottom();
 
     try {
-      const aiResponse = await handleSymptomChat(messageText, i18n.language, chatHistory);
-      
+      const aiResponse = await handleSymptomChat(trimmed, i18n.language, chatHistory);
+
+      if (aiResponse.isEmergency) {
+        setIsEmergency(true);
+        return;
+      }
+
       if (aiResponse.triageResult) {
+        isCompletedRef.current = true;
+        sessionStorage.removeItem(CHAT_SESSION_KEY);
         onAnalysisComplete(aiResponse.triageResult);
       } else if (aiResponse.text) {
-        setMessages(prev => [...prev, { sender: 'ai', text: aiResponse.text! }]);
-        setChatHistory(prev => [
-            ...prev, 
-            { role: 'user', parts: [{ text: messageText }] },
-            { role: 'model', parts: [{ text: aiResponse.text! }] }
+        setMessages((prev) => [...prev, { sender: 'ai', text: aiResponse.text! }]);
+        setChatHistory((prev) => [
+          ...prev,
+          { role: 'user', parts: [{ text: trimmed }] },
+          { role: 'model', parts: [{ text: aiResponse.text! }] },
         ]);
         if (aiResponse.suggestions) setSuggestions(aiResponse.suggestions);
+        if (autoSpeak && canSpeak) {
+          speakText(aiResponse.text, i18n.language);
+        }
       }
     } catch (error) {
       const errMsg = error instanceof Error ? error.message : '';
-      const isRateLimit = errMsg.toLowerCase().includes('rate limit') || errMsg.toLowerCase().includes('too many');
+      const isRateLimit =
+        errMsg.toLowerCase().includes('rate limit') || errMsg.toLowerCase().includes('too many');
       const displayMsg = isRateLimit
-        ? `⏳ ${errMsg}` // Show the exact wait-time message from the server
-        : "Service temporarily unavailable. Please try again.";
-      setMessages(prev => [...prev, { sender: 'ai', text: displayMsg }]);
+        ? errMsg
+        : 'Triage service is temporarily unavailable. Please try again.';
+      setMessages((prev) => [...prev, { sender: 'ai', text: displayMsg }]);
     } finally {
       setIsLoading(false);
       scrollToBottom();
     }
   };
 
-  // 🚨 RENDER EMERGENCY SCREEN IF TRIGGERED 🚨
   if (isEmergency) {
-      return (
-          <div className="flex flex-col h-[85vh] card rounded-[2rem] overflow-hidden shadow-2xl border-4 border-red-600 bg-red-50 relative animate-pulse">
-              <div className="flex-grow flex flex-col items-center justify-center text-center p-8 space-y-8">
-                  <div className="w-32 h-32 bg-red-600 rounded-full flex items-center justify-center shadow-lg shadow-red-600/40 animate-bounce">
-                      <i className="fas fa-ambulance text-white text-6xl"></i>
-                  </div>
-                  <div>
-                      <h1 className="text-4xl font-black text-red-700 mb-4 uppercase tracking-tighter">Medical Emergency</h1>
-                      <p className="text-xl text-red-800 font-bold max-w-md mx-auto leading-relaxed">
-                          Your symptoms indicate a potentially life-threatening condition. Do not wait for an app.
-                      </p>
-                  </div>
-                  
-                  <a href="tel:102" className="w-full max-w-sm bg-red-600 text-white font-black text-3xl py-6 rounded-2xl shadow-xl hover:bg-red-700 transition-transform hover:scale-105 flex items-center justify-center gap-4">
-                      <i className="fas fa-phone-alt"></i> CALL 102 NOW
-                  </a>
-                  
-                  <div className="space-y-4">
-                      <p className="text-red-600 font-medium">Or go to the nearest emergency room immediately.</p>
-                      <button onClick={() => setIsEmergency(false)} className="text-red-400 font-bold underline text-sm hover:text-red-600">
-                          I made a mistake, return to chat
-                      </button>
-                  </div>
-              </div>
+    return (
+      <div className="clinical-card border-2 border-red-600 overflow-hidden">
+        <div className="bg-red-600 text-white px-6 py-4 flex items-center gap-3">
+          <i className="fas fa-triangle-exclamation text-xl" />
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-wider opacity-90">
+              Immediate Medical Attention Required
+            </p>
+            <h1 className="text-lg font-extrabold">Clinical Emergency Protocol</h1>
           </div>
-      );
+        </div>
+
+        <div className="p-6 sm:p-8 text-center space-y-6 bg-bg-secondary">
+          <div className="w-16 h-16 rounded-2xl bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 text-red-600 flex items-center justify-center mx-auto">
+            <i className="fas fa-ambulance text-3xl" />
+          </div>
+
+          <div className="space-y-2 max-w-md mx-auto">
+            <h2 className="text-2xl font-extrabold text-text-primary">
+              Seek Emergency Care Immediately
+            </h2>
+            <p className="text-sm text-text-secondary leading-relaxed">
+              The symptoms you described may indicate an urgent or life-threatening condition. Do
+              not rely on automated triage — contact emergency medical services or proceed to the
+              nearest emergency department now.
+            </p>
+          </div>
+
+          <div className="flex flex-col sm:flex-row gap-3 max-w-md mx-auto">
+            <a
+              href="tel:102"
+              className="flex-1 bg-red-600 hover:bg-red-700 text-white font-bold text-base py-3.5 px-5 rounded-lg inline-flex items-center justify-center gap-2.5 transition-colors"
+            >
+              <i className="fas fa-phone-alt" />
+              <span>Call 102 Ambulance</span>
+            </a>
+            <a
+              href="tel:112"
+              className="btn-secondary flex-1 py-3.5 text-sm inline-flex items-center justify-center gap-2"
+            >
+              <i className="fas fa-phone-volume text-red-600" />
+              <span>Call 112 Helpline</span>
+            </a>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setIsEmergency(false)}
+            className="text-xs font-semibold text-text-tertiary hover:text-text-primary underline"
+          >
+            Entered by mistake — return to symptom intake
+          </button>
+        </div>
+      </div>
+    );
   }
 
   return (
-    <div className="flex flex-col h-[85vh] card rounded-[2rem] overflow-hidden shadow-2xl border border-border-primary bg-bg-secondary relative">
-       
-       {/* Chat Header */}
-       <div className="p-4 border-b border-border-primary flex-shrink-0 bg-bg-secondary/95 backdrop-blur-md flex items-center justify-between z-10 absolute top-0 w-full">
-         <div className="flex items-center gap-3">
-             <div className="w-10 h-10 rounded-full bg-gradient-to-br from-brand-blue to-cyan-500 flex items-center justify-center shadow-lg shadow-brand-blue/20">
-                 <i className="fas fa-robot text-white text-sm"></i>
-             </div>
-             <div>
-                 <h2 className="text-base font-bold text-text-primary">{t('symptom_checker_title')}</h2>
-                 <div className="flex items-center gap-1.5">
-                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-                     <p className="text-text-tertiary text-[10px] font-bold uppercase tracking-wider">AI Assistant Online</p>
-                 </div>
-             </div>
-         </div>
-         <div className="flex items-center gap-2">
-             {messages.length > 1 && (
-                 <button
-                     onClick={clearSession}
-                     title="New Chat"
-                     className="w-9 h-9 rounded-full bg-bg-tertiary/50 hover:bg-red-500/10 hover:text-red-400 flex items-center justify-center text-text-secondary transition-colors text-xs"
-                 >
-                     <i className="fas fa-trash-alt"></i>
-                 </button>
-             )}
-             <button onClick={onBack} className="w-10 h-10 rounded-full bg-bg-tertiary/50 hover:bg-bg-tertiary flex items-center justify-center text-text-secondary transition-colors">
-                 <i className="fas fa-times text-sm"></i>
-             </button>
-         </div>
-       </div>
+    <div className="clinical-card flex flex-col h-[78vh] min-h-[520px] overflow-hidden">
+      {/* Consultation Header */}
+      <div className="px-5 py-3.5 border-b border-border-primary bg-bg-secondary flex items-center justify-between flex-shrink-0">
+        <div className="flex items-center gap-3">
+          <div className="w-9 h-9 rounded-lg bg-brand-tint text-brand-primary flex items-center justify-center">
+            <i className="fas fa-stethoscope text-base" />
+          </div>
+          <div>
+            <h2 className="text-sm font-extrabold text-text-primary">
+              {t('symptom_checker_title')}
+            </h2>
+            <div className="flex items-center gap-1.5 mt-0.5">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+              <p className="text-text-tertiary text-[11px] font-medium">
+                Guided Clinical Intake
+              </p>
+            </div>
+          </div>
+        </div>
 
-      {/* Messages Area */}
-      <div className="flex-grow bg-bg-primary pt-20 p-4 sm:p-6 overflow-y-auto custom-scrollbar space-y-6">
+        <div className="flex items-center gap-2">
+          {canSpeak && (
+            <button
+              type="button"
+              onClick={() => {
+                if (autoSpeak) stopSpeaking();
+                setAutoSpeak((prev) => !prev);
+              }}
+              title={autoSpeak ? 'Mute read-aloud' : 'Enable read-aloud'}
+              className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                autoSpeak
+                  ? 'bg-brand-tint border-brand-primary/40 text-brand-primary'
+                  : 'border-border-primary bg-bg-primary text-text-secondary hover:bg-bg-tertiary'
+              }`}
+            >
+              <i className={`fas ${autoSpeak ? 'fa-volume-high' : 'fa-volume-xmark'} text-[11px]`} />
+              <span className="hidden sm:inline">{autoSpeak ? 'Audio On' : 'Audio Off'}</span>
+            </button>
+          )}
+          {messages.length > 1 && (
+            <button
+              type="button"
+              onClick={startFreshSession}
+              title="Start new intake"
+              className="px-2.5 py-1.5 rounded-lg border border-border-primary bg-bg-primary hover:bg-bg-tertiary text-xs font-semibold text-text-secondary inline-flex items-center gap-1.5 transition-colors"
+            >
+              <i className="fas fa-rotate-right text-[11px]" />
+              <span className="hidden sm:inline">Reset</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onBack}
+            aria-label="Close symptom intake"
+            className="w-8 h-8 rounded-lg border border-border-primary bg-bg-primary hover:bg-bg-tertiary flex items-center justify-center text-text-secondary transition-colors"
+          >
+            <i className="fas fa-times text-xs" />
+          </button>
+        </div>
+      </div>
+
+      {/* Transcript Area */}
+      <div className="flex-grow bg-bg-primary p-4 sm:p-5 overflow-y-auto space-y-4">
         {messages.map((msg, index) => (
-          <div key={index} className={`flex items-end gap-3 ${msg.sender === 'user' ? 'justify-end' : 'justify-start'} animate-chat-bubble-in`}>
+          <div
+            key={index}
+            className={`flex items-start gap-2.5 ${
+              msg.sender === 'user' ? 'justify-end' : 'justify-start'
+            } animate-chat-bubble-in`}
+          >
             {msg.sender === 'ai' && (
-                <div className="w-8 h-8 rounded-full bg-gradient-to-br from-brand-blue to-cyan-500 flex items-center justify-center flex-shrink-0 shadow-md text-white text-[10px]"><i className="fas fa-robot"></i></div>
+              <div className="w-7 h-7 rounded-md bg-brand-primary text-white flex items-center justify-center flex-shrink-0 mt-0.5 text-[11px]">
+                <i className="fas fa-user-nurse" />
+              </div>
             )}
-            <div className={`p-4 rounded-2xl max-w-[85%] md:max-w-md shadow-sm text-sm sm:text-base leading-relaxed ${
-                msg.sender === 'user' 
-                ? 'bg-gradient-to-br from-brand-blue-dark to-brand-blue text-white rounded-br-sm shadow-lg shadow-brand-blue/20 font-medium' 
-                : 'bg-bg-secondary text-text-primary rounded-bl-sm border border-border-primary'
-            }`}>
+            <div
+              className={`px-4 py-3 rounded-xl max-w-[85%] sm:max-w-[75%] text-sm leading-relaxed ${
+                msg.sender === 'user'
+                  ? 'bg-brand-primary text-white rounded-br-sm font-medium'
+                  : 'bg-bg-secondary text-text-primary rounded-bl-sm border border-border-primary shadow-sm'
+              }`}
+            >
               <p className="whitespace-pre-wrap">{msg.text}</p>
             </div>
           </div>
         ))}
-        
+
         {isLoading && (
-            <div className="flex items-end gap-3 justify-start animate-fade-in pl-1">
-                 <div className="w-8 h-8 rounded-full bg-gradient-to-br from-brand-blue to-cyan-500 flex items-center justify-center flex-shrink-0 shadow-md text-white text-[10px]"><i className="fas fa-robot"></i></div>
-                 <div className="px-4 py-3 rounded-2xl bg-bg-secondary rounded-bl-sm border border-border-primary shadow-sm flex items-center gap-1">
-                    <div className="typing-indicator flex gap-1">
-                        <span className="w-1.5 h-1.5 bg-text-tertiary rounded-full"></span>
-                        <span className="w-1.5 h-1.5 bg-text-tertiary rounded-full"></span>
-                        <span className="w-1.5 h-1.5 bg-text-tertiary rounded-full"></span>
-                    </div>
-                </div>
+          <div className="flex items-start gap-2.5 justify-start animate-fade-in">
+            <div className="w-7 h-7 rounded-md bg-brand-primary text-white flex items-center justify-center flex-shrink-0 text-[11px]">
+              <i className="fas fa-user-nurse" />
             </div>
+            <div className="px-4 py-3 rounded-xl bg-bg-secondary rounded-bl-sm border border-border-primary text-text-tertiary">
+              <div className="typing-indicator flex gap-1">
+                <span />
+                <span />
+                <span />
+              </div>
+            </div>
+          </div>
         )}
         <div ref={chatEndRef} />
       </div>
 
-      {/* Input Area */}
-      <div className="flex-shrink-0 bg-bg-secondary border-t border-border-primary p-2 pb-4 sm:p-4">
-          {!isLoading && suggestions.length > 0 && (
-            <div className="px-2 pb-3 overflow-x-auto custom-scrollbar flex gap-2 w-full no-scrollbar">
-                {suggestions.map((suggestion, index) => (
-                    <button
-                        key={index}
-                        onClick={() => sendMessage(suggestion)}
-                        className="flex-shrink-0 px-4 py-2 bg-brand-blue/10 text-brand-blue-light font-bold rounded-full border border-brand-blue/20 hover:bg-brand-blue hover:text-white transition-all text-xs whitespace-nowrap active:scale-95 shadow-sm"
-                    >
-                        {suggestion}
-                    </button>
-                ))}
-            </div>
-          )}
-
-          <div className="flex items-center gap-2 bg-bg-primary rounded-[1.5rem] border border-border-primary p-1.5 shadow-inner">
-            <input
-                type="text"
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                onKeyPress={(e) => e.key === 'Enter' && sendMessage(input)}
-                placeholder={t('type_your_message')}
-                className="flex-grow bg-transparent border-none focus:ring-0 text-text-primary px-4 py-2 outline-none placeholder-text-tertiary text-sm"
-                disabled={isLoading}
-            />
-            <button
-                onClick={() => sendMessage(input)}
-                disabled={isLoading || !input.trim()}
-                className="w-10 h-10 rounded-full bg-brand-blue text-white flex items-center justify-center disabled:opacity-50 disabled:bg-bg-tertiary transition-all hover:scale-105 active:scale-95 shadow-lg shadow-brand-blue/20"
-            >
-                <i className="fas fa-paper-plane text-sm"></i>
-            </button>
+      {/* Quick Replies & Input Bar */}
+      <div className="flex-shrink-0 bg-bg-secondary border-t border-border-primary p-3 sm:p-4 space-y-2.5">
+        {!isLoading && suggestions.length > 0 && (
+          <div className="flex gap-2 overflow-x-auto pb-1">
+            {suggestions.map((suggestion, index) => (
+              <button
+                type="button"
+                key={index}
+                onClick={() => sendMessage(suggestion)}
+                className="flex-shrink-0 px-3 py-1.5 bg-brand-tint text-brand-primary font-semibold rounded-lg border border-brand-primary/25 hover:bg-brand-primary hover:text-white transition-colors text-xs whitespace-nowrap"
+              >
+                {suggestion}
+              </button>
+            ))}
           </div>
+        )}
+
+        {voiceError && (
+          <p className="text-[11px] text-amber-600 dark:text-amber-300 px-1">{voiceError}</p>
+        )}
+
+        <div className="flex items-center gap-2">
+          {canUseMic && (
+            <button
+              type="button"
+              disabled={isLoading}
+              onClick={() => {
+                setVoiceError(null);
+                if (isListening) {
+                  voiceHandleRef.current?.stop();
+                  setIsListening(false);
+                  return;
+                }
+                setIsListening(true);
+                voiceHandleRef.current = startVoiceInput(
+                  i18n.language,
+                  (transcript, isFinal) => {
+                    setInput(transcript);
+                    if (isFinal) setIsListening(false);
+                  },
+                  () => setIsListening(false),
+                  (msg) => setVoiceError(msg)
+                );
+              }}
+              aria-label={t('voice_input')}
+              title={t('voice_input')}
+              className={`px-3 py-2.5 rounded-lg border flex-shrink-0 text-sm inline-flex items-center justify-center transition-colors ${
+                isListening
+                  ? 'bg-red-600 border-red-600 text-white'
+                  : 'bg-bg-primary border-border-primary text-text-secondary hover:border-brand-primary hover:text-brand-primary'
+              }`}
+            >
+              <i className={`fas ${isListening ? 'fa-microphone-slash' : 'fa-microphone'} text-xs`} />
+            </button>
+          )}
+          <input
+            type="text"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                sendMessage(input);
+              }
+            }}
+            placeholder={isListening ? 'Listening...' : t('type_your_message')}
+            className="input-base py-2.5 text-sm"
+            disabled={isLoading}
+          />
+          <button
+            type="button"
+            onClick={() => sendMessage(input)}
+            disabled={isLoading || !input.trim()}
+            aria-label="Send message"
+            className="btn-primary px-4 py-2.5 flex-shrink-0 text-sm inline-flex items-center justify-center"
+          >
+            <i className="fas fa-paper-plane text-xs" />
+          </button>
+        </div>
       </div>
     </div>
   );

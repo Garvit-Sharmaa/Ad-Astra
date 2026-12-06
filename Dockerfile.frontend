@@ -14,8 +14,8 @@ COPY . .
 ARG VITE_BACKEND_URL
 ENV VITE_BACKEND_URL=$VITE_BACKEND_URL
 
-# Build the app
-RUN npm run build
+# Build only the frontend bundle (server has its own Dockerfile)
+RUN npx vite build
 
 # Stage 2: Serve the built application with Nginx
 FROM nginx:alpine

@@ -48,6 +48,8 @@ function createWindow() {
   const primaryDisplay = screen.getPrimaryDisplay();
   const { width, height } = primaryDisplay.workAreaSize;
 
+  const iconPath = path.join(__dirname, '../dist/favicon.ico');
+
   mainWindow = new BrowserWindow({
     width: Math.min(width, 1400),
     height: Math.min(height, 900),
@@ -58,8 +60,7 @@ function createWindow() {
       contextIsolation: true,
       sandbox: false,
     },
-    // Use the branding icon
-    icon: path.join(__dirname, '../dist/favicon.ico'), 
+    ...(fs.existsSync(iconPath) ? { icon: iconPath } : {}),
   });
 
   // Remove default menu for a professional app feel

@@ -1,7 +1,7 @@
-
-
+import { useState, useEffect } from 'react';
 import { TriageResultData, View } from '../types';
 import { useTranslation } from 'react-i18next';
+import { isSpeechSynthesisSupported, speakText, stopSpeaking } from '../services/voiceService';
 
 interface TriageResultProps {
   result: TriageResultData;
@@ -10,96 +10,277 @@ interface TriageResultProps {
 }
 
 const TriageResult = ({ result, onNavigate, onReset }: TriageResultProps) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const canSpeak = isSpeechSynthesisSupported();
+
+  useEffect(() => {
+    return () => stopSpeaking();
+  }, []);
+
   const isSerious = result.conclusion === 'SERIOUS';
-  
+  const fallbackCondition =
+    result.source === 'skin'
+      ? 'Dermatological Evaluation Needed'
+      : result.source === 'lab'
+        ? 'Laboratory Panel Review'
+        : 'General Clinical Assessment';
+
+  const handleToggleSpeech = () => {
+    if (isSpeaking) {
+      stopSpeaking();
+      setIsSpeaking(false);
+      return;
+    }
+    const narrative = [
+      result.likelyCondition || fallbackCondition,
+      result.explanation,
+      result.doctorSuggestion ? `Recommendation: ${result.doctorSuggestion}` : '',
+    ]
+      .filter(Boolean)
+      .join('. ');
+
+    setIsSpeaking(true);
+    speakText(narrative, i18n.language, () => setIsSpeaking(false));
+  };
+
+  const markerBadgeClass = (status: string) => {
+    if (status === 'CRITICAL')
+      return 'bg-red-100 dark:bg-red-950/60 text-red-700 dark:text-red-300 border-red-200 dark:border-red-800';
+    if (status === 'HIGH' || status === 'LOW')
+      return 'bg-amber-100 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-400/30';
+    return 'bg-emerald-100 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-400/30';
+  };
+
   return (
-    <div className="pro-card overflow-hidden animate-fade-scale-in border-0 shadow-2xl">
-      {/* Dynamic Header based on Severity */}
-      <div className={`p-10 text-center relative overflow-hidden ${isSerious ? 'bg-red-500/10' : 'bg-emerald-500/10'}`}>
-        <div className={`absolute top-0 left-1/2 -translate-x-1/2 w-full h-40 blur-[100px] opacity-25 ${isSerious ? 'bg-red-500' : 'bg-emerald-500'}`}></div>
-         
-        <div className={`relative mx-auto w-24 h-24 rounded-[2rem] flex items-center justify-center mb-6 shadow-xl ${isSerious ? 'bg-red-500 text-white shadow-red-500/30' : 'bg-emerald-500 text-white shadow-emerald-500/30'}`}>
-          <i className={`fas ${isSerious ? 'fa-triangle-exclamation' : 'fa-clipboard-check'} text-4xl`}></i>
-        </div>
-        
-        <div className="space-y-2 relative">
-            <span className={`px-5 py-1.5 rounded-full text-[12px] font-black uppercase tracking-[0.2em] border-2 ${isSerious ? 'border-red-500/40 text-red-500 bg-red-500/5' : 'border-emerald-500/40 text-emerald-500 bg-emerald-500/5'}`}>
-                {isSerious ? 'Priority: Urgent' : 'Priority: Routine'}
+    <div className="clinical-card overflow-hidden">
+      {/* Clinical Severity Header Strip */}
+      <div
+        className={`px-6 py-5 sm:px-8 border-b border-border-primary border-l-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 ${
+          isSerious
+            ? 'border-l-amber-500 bg-bg-secondary'
+            : 'border-l-emerald-500 bg-bg-secondary'
+        }`}
+      >
+        <div className="flex items-start gap-3.5">
+          <div
+            className={`w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0 border ${
+              isSerious
+                ? 'bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-400/30 text-amber-700 dark:text-amber-300'
+                : 'bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-400/30 text-emerald-700 dark:text-emerald-300'
+            }`}
+          >
+            <i className={`fas ${isSerious ? 'fa-stethoscope' : 'fa-clipboard-check'} text-lg`} />
+          </div>
+          <div>
+            <span
+              className={`inline-block text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded ${
+                isSerious
+                  ? 'bg-amber-100/80 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                  : 'bg-emerald-100/80 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
+              }`}
+            >
+              {isSerious ? 'Priority: Urgent OPD Review' : 'Priority: Routine Outpatient Care'}
             </span>
-            <h2 className="text-4xl font-black tracking-tight text-text-primary mt-4">
-                {isSerious ? t('doctor_recommended') : t('mild_concern')}
+            <h2 className="text-xl sm:text-2xl font-extrabold text-text-primary mt-1">
+              {isSerious ? t('doctor_recommended') : t('mild_concern')}
             </h2>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 self-start sm:self-center no-print">
+          {canSpeak && (
+            <button
+              type="button"
+              onClick={handleToggleSpeech}
+              className="btn-secondary px-3 py-2 text-xs inline-flex items-center gap-1.5"
+            >
+              <i className={`fas ${isSpeaking ? 'fa-stop text-amber-500' : 'fa-volume-high text-brand-primary'}`} />
+              <span>{isSpeaking ? t('stop_reading') : t('read_aloud')}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="btn-secondary px-3 py-2 text-xs inline-flex items-center gap-1.5"
+          >
+            <i className="fas fa-print" />
+            <span>Print</span>
+          </button>
         </div>
       </div>
-      
-      <div className="p-8 sm:p-10 space-y-8 bg-bg-secondary">
-          
-          {/* DISEASE NAME: Authoritative Card Style */}
-          <div className="p-8 rounded-[2rem] bg-bg-primary border-2 border-brand-blue/15 shadow-inner relative overflow-hidden group">
-              <div className="absolute top-0 right-0 w-32 h-32 bg-brand-blue/5 rounded-full -translate-y-1/2 translate-x-1/2 blur-2xl group-hover:bg-brand-blue/10 transition-all"></div>
-              <div className="flex items-center gap-4 mb-4">
-                  <div className="w-12 h-12 rounded-2xl bg-brand-blue/10 flex items-center justify-center text-brand-blue shadow-lg shadow-brand-blue/5">
-                      <i className="fas fa-stethoscope text-xl"></i>
-                  </div>
-                  <div>
-                      <h4 className="text-[10px] font-black text-text-tertiary uppercase tracking-[0.25em]">Clinical Assessment</h4>
-                      <p className="text-xs font-bold text-brand-blue/80">Likely Condition Identified</p>
-                  </div>
-              </div>
-              <p className="text-3xl font-black text-text-primary tracking-tight leading-tight">
-                  {result.likelyCondition || 'Dermatological Issue'}
+
+      {/* Report Body */}
+      <div className="p-6 sm:p-8 space-y-6 bg-bg-secondary">
+        {/* Primary Impression & Recommended Department */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="p-4 rounded-xl bg-bg-primary border border-border-primary">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-text-tertiary flex items-center gap-1.5">
+              <i className="fas fa-stethoscope text-brand-primary" />
+              Preliminary Assessment
+            </p>
+            <p className="text-lg sm:text-xl font-extrabold text-text-primary mt-1.5 leading-snug">
+              {result.likelyCondition || fallbackCondition}
+            </p>
+          </div>
+
+          {result.doctorSuggestion && (
+            <div className="p-4 rounded-xl bg-brand-tint/50 border border-brand-primary/25">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-brand-primary flex items-center gap-1.5">
+                <i className="fas fa-user-md" />
+                Recommended Clinician
               </p>
-          </div>
+              <p className="text-sm font-semibold text-text-primary mt-1.5 leading-relaxed">
+                {result.doctorSuggestion}
+              </p>
+            </div>
+          )}
+        </div>
 
-          {/* AI Clinical Breakdown */}
-          <div className="space-y-5">
-            <div className="flex items-center gap-3 text-text-primary">
-                <i className="fas fa-dna text-xl text-brand-blue animate-pulse"></i>
-                <h3 className="font-extrabold text-xl">Detailed Clinical Analysis</h3>
-            </div>
-            <div className="p-7 rounded-[2rem] bg-bg-tertiary/40 border border-border-pro leading-relaxed shadow-sm">
-                <p className="text-text-secondary text-[17px] font-medium whitespace-pre-wrap selection:bg-brand-blue/20">
-                    {result.explanation}
-                </p>
+        {/* Lab Biomarkers Table (if lab report) */}
+        {result.labMarkers && result.labMarkers.length > 0 && (
+          <div className="space-y-2.5">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-text-tertiary flex items-center gap-2">
+              <i className="fas fa-vial text-brand-primary" />
+              Extracted Lab Biomarkers
+            </h3>
+            <div className="overflow-x-auto rounded-xl border border-border-primary">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-bg-primary border-b border-border-primary text-[11px] uppercase text-text-tertiary">
+                  <tr>
+                    <th className="px-4 py-2.5">Marker</th>
+                    <th className="px-4 py-2.5">Result</th>
+                    <th className="px-4 py-2.5">Ref. Range</th>
+                    <th className="px-4 py-2.5">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border-primary bg-bg-secondary">
+                  {result.labMarkers.map((m, idx) => (
+                    <tr key={idx}>
+                      <td className="px-4 py-2.5">
+                        <p className="font-bold text-text-primary">{m.name}</p>
+                        {m.note && <p className="text-[11px] text-text-tertiary mt-0.5">{m.note}</p>}
+                      </td>
+                      <td className="px-4 py-2.5 font-mono font-bold text-text-primary">
+                        {m.value} {m.unit || ''}
+                      </td>
+                      <td className="px-4 py-2.5 font-mono text-text-secondary">
+                        {m.referenceRange || '--'}
+                      </td>
+                      <td className="px-4 py-2.5">
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase border ${markerBadgeClass(
+                            m.status
+                          )}`}
+                        >
+                          {m.status}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           </div>
+        )}
 
-        {result.selfCareTips && result.selfCareTips.length > 0 && (
-          <div className="space-y-5">
-            <div className="flex items-center gap-3">
-                <i className="fas fa-heart-pulse text-xl text-emerald-500"></i>
-                <h3 className="font-extrabold text-xl text-text-primary">{t('self_care_tips')}</h3>
-            </div>
-            <div className="grid grid-cols-1 gap-3">
-              {result.selfCareTips.map((tip, index) => (
-                <div key={index} className="flex items-center gap-4 p-5 rounded-2xl bg-bg-primary border border-border-pro hover:border-emerald-500/30 transition-colors shadow-sm">
-                    <div className="w-10 h-10 rounded-full bg-emerald-500/10 flex items-center justify-center flex-shrink-0">
-                        <i className="fas fa-check text-sm text-emerald-600"></i>
-                    </div>
-                    <span className="text-text-primary text-base font-semibold">{tip}</span>
+        {/* Differential Considerations */}
+        {result.differentials && result.differentials.length > 0 && (
+          <div className="space-y-2.5">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-text-tertiary flex items-center gap-2">
+              <i className="fas fa-list-check text-brand-primary" />
+              Differential Considerations
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              {result.differentials.map((diff, idx) => (
+                <div
+                  key={idx}
+                  className="p-3 rounded-lg bg-bg-primary border border-border-primary flex items-center justify-between gap-2"
+                >
+                  <span className="text-xs font-bold text-text-primary">{diff.condition}</span>
+                  <span className="text-[10px] font-mono font-bold uppercase px-2 py-0.5 rounded bg-brand-tint text-brand-primary flex-shrink-0">
+                    {diff.likelihood}
+                  </span>
                 </div>
               ))}
             </div>
           </div>
         )}
 
-        <div className="pt-8 flex flex-col gap-4">
-            <button
-                onClick={() => onNavigate(View.Booking)}
-                className="btn-primary flex items-center justify-center gap-4 py-6 text-xl shadow-2xl shadow-brand-blue/20 group"
-            >
-                <i className="fas fa-calendar-plus group-hover:scale-125 transition-transform"></i> 
-                {t('book_appointment')}
-            </button>
-            
-            <button onClick={onReset} className="btn-secondary py-5 font-bold tracking-wide">
-                {t('done')}
-            </button>
+        {/* Detailed Clinical Notes */}
+        <div className="space-y-2">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-text-tertiary flex items-center gap-2">
+            <i className="fas fa-file-medical text-brand-primary" />
+            Clinical Summary
+          </h3>
+          <div className="p-5 rounded-xl bg-bg-primary border border-border-primary">
+            <p className="text-text-secondary text-sm sm:text-[15px] leading-relaxed whitespace-pre-wrap">
+              {result.explanation}
+            </p>
+          </div>
         </div>
-         <p className="text-[10px] text-text-tertiary text-center font-bold uppercase tracking-[0.15em] px-8 mt-8 opacity-60">
-             <i className="fas fa-shield-halved mr-1.5"></i> {t('disclaimer')}
-         </p>
+
+        {/* Red-Flag Warning Signs */}
+        {result.redFlags && result.redFlags.length > 0 && (
+          <div className="p-4 rounded-xl bg-amber-50/70 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-400/30 space-y-2">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300 flex items-center gap-2">
+              <i className="fas fa-triangle-exclamation" />
+              Seek Immediate Emergency Care If You Notice
+            </h3>
+            <ul className="space-y-1.5 text-xs sm:text-sm text-text-primary">
+              {result.redFlags.map((flag, idx) => (
+                <li key={idx} className="flex items-start gap-2">
+                  <span className="text-amber-600 dark:text-amber-400 font-bold mt-0.5">•</span>
+                  <span>{flag}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {/* Self Care Measures */}
+        {result.selfCareTips && result.selfCareTips.length > 0 && (
+          <div className="space-y-2.5">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-text-tertiary flex items-center gap-2">
+              <i className="fas fa-heart-pulse text-emerald-600" />
+              {t('self_care_tips')}
+            </h3>
+            <ul className="space-y-2">
+              {result.selfCareTips.map((tip, index) => (
+                <li
+                  key={index}
+                  className="flex items-start gap-3 p-3.5 rounded-lg bg-bg-primary border border-border-primary"
+                >
+                  <span className="w-5 h-5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 flex items-center justify-center flex-shrink-0 mt-0.5 text-[10px]">
+                    <i className="fas fa-check" />
+                  </span>
+                  <span className="text-text-primary text-sm leading-relaxed">{tip}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {/* Actions */}
+        <div className="pt-4 border-t border-border-primary flex flex-col sm:flex-row gap-3 no-print">
+          <button
+            type="button"
+            onClick={() => onNavigate(View.Booking)}
+            className="btn-primary flex-grow py-3.5 text-sm inline-flex items-center justify-center gap-2"
+          >
+            <i className="fas fa-calendar-plus" />
+            <span>{t('book_appointment')}</span>
+          </button>
+
+          <button type="button" onClick={onReset} className="btn-secondary sm:w-40 py-3.5 text-sm">
+            {t('done')}
+          </button>
+        </div>
+
+        <p className="text-[11px] text-text-tertiary leading-relaxed flex items-start gap-2 pt-2">
+          <i className="fas fa-shield-halved text-brand-primary mt-0.5 flex-shrink-0" />
+          <span>{t('disclaimer')}</span>
+        </p>
       </div>
     </div>
   );

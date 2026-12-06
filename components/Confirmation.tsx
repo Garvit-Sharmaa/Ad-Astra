@@ -1,18 +1,25 @@
-
 import React from 'react';
 import { BookingDetails } from '../types';
 import { useTranslation } from 'react-i18next';
 
-const DetailItem = ({ icon, label, value }: { icon: string; label: string; value: React.ReactNode }) => (
-    <div className="flex items-start gap-4">
-        <div className="w-10 h-10 rounded-full bg-bg-tertiary flex items-center justify-center flex-shrink-0 text-brand-blue-light">
-            <i className={`fas ${icon} text-lg`}></i>
-        </div>
-        <div>
-            <p className="text-xs font-bold text-text-tertiary uppercase tracking-wide mb-0.5">{label}</p>
-            <p className="font-bold text-text-primary text-lg">{value}</p>
-        </div>
+const DetailItem = ({
+  icon,
+  label,
+  value,
+}: {
+  icon: string;
+  label: string;
+  value: React.ReactNode;
+}) => (
+  <div className="flex items-start gap-3.5">
+    <div className="w-9 h-9 rounded-lg bg-bg-tertiary flex items-center justify-center flex-shrink-0 text-brand-primary">
+      <i className={`fas ${icon} text-sm`} />
     </div>
+    <div className="min-w-0">
+      <p className="text-[11px] font-bold text-text-tertiary uppercase tracking-wider">{label}</p>
+      <p className="font-bold text-text-primary text-sm sm:text-base mt-0.5">{value}</p>
+    </div>
+  </div>
 );
 
 interface ConfirmationProps {
@@ -24,66 +31,111 @@ const Confirmation = ({ onDone, details }: ConfirmationProps) => {
   const { t } = useTranslation();
 
   if (!details) {
-      return (
-         <div className="p-8 text-center card rounded-[2rem]">
-            <div className="w-20 h-20 mx-auto bg-red-500/10 rounded-full flex items-center justify-center mb-4">
-                <i className="fas fa-exclamation-triangle text-red-500 text-3xl"></i>
-            </div>
-            <h2 className="text-2xl font-bold mt-4 text-text-primary">{t('booking_details_missing')}</h2>
-            <p className="text-text-secondary mt-2 mb-8">{t('booking_details_missing_desc')}</p>
-             <button onClick={onDone} className="btn-primary w-full">
-                {t('go_home')}
-            </button>
-         </div>
-      );
+    return (
+      <div className="p-8 text-center clinical-card space-y-4">
+        <div className="w-12 h-12 mx-auto bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 rounded-xl flex items-center justify-center text-red-600">
+          <i className="fas fa-triangle-exclamation text-xl" />
+        </div>
+        <h2 className="text-xl font-extrabold text-text-primary">{t('booking_details_missing')}</h2>
+        <p className="text-text-secondary text-sm max-w-sm mx-auto">
+          {t('booking_details_missing_desc')}
+        </p>
+        <button type="button" onClick={onDone} className="btn-primary px-6 py-3 text-sm">
+          {t('go_home')}
+        </button>
+      </div>
+    );
   }
-  
-  const confirmationDesc = details.relationship 
+
+  const confirmationDesc = details.relationship
     ? t('booking_confirmed_desc_other', { patientName: details.patientName })
     : t('booking_confirmed_desc_self');
-    
+
   const getDirectionsLink = () => {
-      const query = encodeURIComponent(details.hospital);
-      return `https://www.google.com/maps/search/?api=1&query=${query}`;
+    const query = encodeURIComponent(details.hospital);
+    return `https://www.google.com/maps/search/?api=1&query=${query}`;
   };
 
   return (
-    <div className="card rounded-[2rem] overflow-hidden animate-fade-scale-in text-center p-0">
-        <div className="bg-bg-secondary p-8 pb-10 relative overflow-hidden">
-            <div className="absolute top-0 left-1/2 -translate-x-1/2 w-full h-full bg-brand-success/10 blur-3xl pointer-events-none"></div>
-            
-            <div className="relative mx-auto w-24 h-24 rounded-full flex items-center justify-center bg-gradient-to-br from-green-400 to-emerald-600 shadow-xl shadow-green-500/40 mb-6 animate-pulse-soft">
-                <i className="fas fa-check text-white text-5xl"></i>
-            </div>
-            <h2 className="relative text-3xl font-extrabold text-text-primary">{t('booking_confirmed')}</h2>
-            <p className="relative text-text-secondary mt-2 max-w-sm mx-auto font-medium">{confirmationDesc}</p>
+    <div className="clinical-card overflow-hidden">
+      {/* Header Banner */}
+      <div className="px-6 py-6 sm:px-8 bg-emerald-50/70 dark:bg-emerald-950/30 border-b border-border-primary border-l-4 border-l-emerald-600 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div className="flex items-center gap-3.5">
+          <div className="w-11 h-11 rounded-xl bg-emerald-600 text-white flex items-center justify-center flex-shrink-0">
+            <i className="fas fa-check text-xl" />
+          </div>
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+              OPD Registration Confirmed
+            </p>
+            <h2 className="text-xl sm:text-2xl font-extrabold text-text-primary">
+              {t('booking_confirmed')}
+            </h2>
+            <p className="text-text-secondary text-xs sm:text-sm mt-0.5">{confirmationDesc}</p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => window.print()}
+          className="btn-secondary px-3.5 py-2 text-xs inline-flex items-center gap-2 self-start sm:self-center no-print"
+        >
+          <i className="fas fa-print" />
+          <span>Print Slip</span>
+        </button>
+      </div>
+
+      <div className="p-6 sm:p-8 space-y-6 bg-bg-secondary">
+        {/* OPD Token Block */}
+        <div className="rounded-xl p-5 bg-bg-primary border-2 border-dashed border-brand-primary/40 text-center">
+          <p className="text-[11px] font-bold text-text-tertiary uppercase tracking-widest">
+            {t('booking_token')}
+          </p>
+          <p className="text-3xl sm:text-4xl font-mono font-extrabold tracking-wider text-brand-primary mt-1">
+            {details.token}
+          </p>
         </div>
 
-      <div className="p-6 sm:p-8 -mt-6 rounded-t-[2rem] bg-bg-primary relative z-10 space-y-6">
-          <div className="bg-bg-secondary rounded-2xl p-6 border-2 border-dashed border-brand-blue-light/30 text-center relative overflow-hidden group hover:border-brand-blue-light transition-colors">
-              <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-brand-blue-light to-brand-blue"></div>
-              <p className="text-xs font-bold text-text-secondary uppercase tracking-widest mb-2">{t('booking_token')}</p>
-              <p className="text-5xl font-mono font-bold tracking-wider text-brand-blue-light drop-shadow-sm">{details.token}</p>
-              <div className="absolute -bottom-10 -right-10 w-24 h-24 bg-brand-blue/5 rounded-full blur-xl group-hover:bg-brand-blue/10 transition-colors"></div>
-          </div>
-          
-          <div className="bg-bg-secondary rounded-2xl p-6 border border-border-primary space-y-6 text-left shadow-sm">
-               <DetailItem icon="fa-hospital" label={t('hospital_label')} value={details.hospital} />
-               <DetailItem icon="fa-user" label={t('patient_name_label')} value={details.patientName} />
-               <DetailItem icon="fa-calendar-alt" label={t('date_time_label')} value={`${details.date}, ${details.time}`} />
-               {details.doctorName && <DetailItem icon="fa-user-md" label={t('preferred_doctor_label')} value={details.doctorName} />}
-          </div>
-          
-          <p className="text-xs text-text-tertiary px-4 leading-relaxed">{t('token_usage_instruction')}</p>
+        {/* Appointment Details Grid */}
+        <div className="rounded-xl p-5 bg-bg-primary border border-border-primary grid grid-cols-1 sm:grid-cols-2 gap-5">
+          <DetailItem icon="fa-hospital" label={t('hospital_label')} value={details.hospital} />
+          <DetailItem
+            icon="fa-user"
+            label={t('patient_name_label')}
+            value={details.patientName}
+          />
+          <DetailItem
+            icon="fa-calendar-alt"
+            label={t('date_time_label')}
+            value={`${details.date}, ${details.time}`}
+          />
+          {details.doctorName && (
+            <DetailItem
+              icon="fa-user-md"
+              label={t('preferred_doctor_label')}
+              value={details.doctorName}
+            />
+          )}
+        </div>
 
-          <div className="flex flex-col sm:flex-row gap-3 pt-2">
-            <a href={getDirectionsLink()} target="_blank" rel="noopener noreferrer" className="btn-secondary w-full flex items-center justify-center py-4">
-              <i className="fas fa-map-marker-alt mr-2 text-brand-blue-light"></i> {t('get_directions')}
-            </a>
-            <button onClick={onDone} className="btn-primary w-full py-4 shadow-lg shadow-brand-blue/20">
-              {t('done')}
-            </button>
-          </div>
+        <p className="text-xs text-text-secondary bg-brand-tint/40 border border-brand-primary/20 rounded-lg px-4 py-3 flex items-start gap-2.5">
+          <i className="fas fa-circle-info text-brand-primary mt-0.5 flex-shrink-0" />
+          <span>{t('token_usage_instruction')}</span>
+        </p>
+
+        <div className="flex flex-col sm:flex-row gap-3 pt-1 no-print">
+          <a
+            href={getDirectionsLink()}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn-secondary flex-1 py-3 text-sm inline-flex items-center justify-center gap-2"
+          >
+            <i className="fas fa-map-marker-alt text-brand-primary" />
+            <span>{t('get_directions')}</span>
+          </a>
+          <button type="button" onClick={onDone} className="btn-primary flex-1 py-3 text-sm">
+            {t('done')}
+          </button>
+        </div>
       </div>
     </div>
   );

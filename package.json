@@ -12,6 +12,7 @@
     "dev:client": "vite",
     "dev:server": "npm run dev --prefix server",
     "build": "vite build && npm run build --prefix server",
+    "build:client": "vite build",
     "start": "npm start --prefix server",
     "preview": "vite preview",
     "test": "vitest",
@@ -73,7 +74,13 @@
     },
     "files": [
       "dist/**/*",
-      "electron/**/*"
+      "electron/main.cjs",
+      "server/dist/**/*",
+      "server/package.json",
+      "server/node_modules/**/*"
+    ],
+    "asarUnpack": [
+      "server/**/*"
     ],
     "mac": {
       "category": "public.app-category.medical"

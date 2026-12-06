@@ -1,0 +1,249 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root,
+html.light {
+  /* Clinical Light Mode — Porcelain & Medical Teal */
+  --brand-primary-rgb: 15 110 110;       /* #0F6E6E */
+  --brand-primary-dark-rgb: 10 84 84;    /* #0A5454 */
+  --brand-primary-light-rgb: 20 143 143; /* #148F8F */
+  --brand-tint: #E6F4F3;
+  --clinical-navy: #0F2942;
+
+  --bg-primary-rgb: 244 247 249;         /* #F4F7F9 */
+  --bg-secondary-rgb: 255 255 255;       /* #FFFFFF */
+  --bg-tertiary-rgb: 234 240 244;        /* #EAF0F4 */
+
+  --text-primary: #0F2436;
+  --text-secondary: #435A6E;
+  --text-tertiary: #647B8E;
+
+  --border-primary: #D6E1E8;
+  --border-strong: #B8CAD6;
+  --card-shadow: 0 1px 2px rgba(15, 36, 54, 0.05), 0 4px 12px rgba(15, 36, 54, 0.04);
+}
+
+html.dark {
+  /* Clinical Night-Shift Mode — Graded Deep Navy Blue */
+  --brand-primary-rgb: 46 156 219;       /* Clinical Sky-Teal Blue */
+  --brand-primary-dark-rgb: 29 124 184;
+  --brand-primary-light-rgb: 94 186 238;
+  --brand-tint: rgba(46, 156, 219, 0.14);
+  --clinical-navy: #E8F1FA;
+
+  --bg-primary-rgb: 8 16 32;             /* #081020 — Deep Midnight Navy */
+  --bg-secondary-rgb: 14 27 51;          /* #0E1B33 — Navy Card Base */
+  --bg-tertiary-rgb: 21 40 74;           /* #15284A — Elevated Navy Panel */
+
+  --text-primary: #EEF4FB;
+  --text-secondary: #ADC0DA;
+  --text-tertiary: #7A94B8;
+
+  --border-primary: #1D355C;
+  --border-strong: #2B4C80;
+  --card-shadow: 0 4px 16px rgba(3, 8, 20, 0.5), 0 12px 32px rgba(3, 8, 20, 0.35);
+}
+
+@layer base {
+  body {
+    font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background-color: rgb(var(--bg-primary-rgb));
+    color: var(--text-primary);
+    transition: background-color 0.2s ease, color 0.2s ease;
+    min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+html.dark body {
+  background-image:
+    radial-gradient(ellipse 80% 50% at 50% -10%, rgba(46, 156, 219, 0.12), transparent 65%),
+    linear-gradient(180deg, #070E1C 0%, #0A1529 50%, #0D1B34 100%);
+  background-attachment: fixed;
+}
+
+/* Clinical Surface & Component Primitives */
+.card,
+.clinical-card {
+  background-color: rgb(var(--bg-secondary-rgb));
+  border: 1px solid var(--border-primary);
+  border-radius: 0.875rem;
+  box-shadow: var(--card-shadow);
+}
+
+html.dark .card,
+html.dark .clinical-card {
+  background-image: linear-gradient(180deg, rgba(24, 46, 84, 0.65) 0%, rgba(13, 25, 48, 0.96) 100%);
+  box-shadow: inset 0 1px 0 rgba(148, 193, 245, 0.07), var(--card-shadow);
+}
+
+.clinical-panel {
+  background-color: rgb(var(--bg-tertiary-rgb));
+  border: 1px solid var(--border-primary);
+  border-radius: 0.75rem;
+}
+
+.btn-primary {
+  background-color: rgb(var(--brand-primary-rgb));
+  color: #ffffff;
+  font-weight: 600;
+  padding: 0.75rem 1.25rem;
+  border-radius: 0.625rem;
+  border: 1px solid transparent;
+  transition: background-color 0.15s ease, box-shadow 0.15s ease, transform 0.1s ease;
+  box-shadow: 0 1px 2px rgba(15, 36, 54, 0.12);
+}
+
+.btn-primary:hover:not(:disabled) {
+  background-color: rgb(var(--brand-primary-dark-rgb));
+}
+
+.btn-primary:active:not(:disabled) {
+  transform: translateY(0.5px);
+}
+
+.btn-primary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.btn-secondary {
+  background-color: rgb(var(--bg-secondary-rgb));
+  border: 1px solid var(--border-primary);
+  color: var(--text-primary);
+  font-weight: 600;
+  padding: 0.75rem 1.25rem;
+  border-radius: 0.625rem;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background-color: rgb(var(--bg-tertiary-rgb));
+  border-color: var(--border-strong);
+}
+
+.btn-secondary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.input-base,
+.input-pro {
+  background-color: rgb(var(--bg-secondary-rgb));
+  border: 1px solid var(--border-primary);
+  border-radius: 0.625rem;
+  padding: 0.75rem 0.95rem;
+  color: var(--text-primary);
+  width: 100%;
+  font-size: 0.9375rem;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.input-base::placeholder,
+.input-pro::placeholder {
+  color: var(--text-tertiary);
+}
+
+.input-base:focus,
+.input-pro:focus {
+  outline: none;
+  border-color: rgb(var(--brand-primary-rgb));
+  box-shadow: 0 0 0 3px rgba(var(--brand-primary-rgb), 0.14);
+}
+
+.dashed-box {
+  border: 1.5px dashed var(--border-strong);
+  background-color: rgb(var(--bg-primary-rgb));
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.dashed-box:hover {
+  border-color: rgb(var(--brand-primary-rgb));
+  background-color: var(--brand-tint);
+}
+
+.clinical-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.25rem 0.625rem;
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+/* Subtle Scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-tertiary);
+}
+
+/* Typing indicator */
+.typing-indicator span {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  background-color: currentColor;
+  border-radius: 50%;
+  animation: typing 1.3s infinite ease-in-out both;
+}
+
+.typing-indicator span:nth-child(1) {
+  animation-delay: -0.32s;
+}
+.typing-indicator span:nth-child(2) {
+  animation-delay: -0.16s;
+}
+
+@keyframes typing {
+  0%, 80%, 100% {
+    transform: scale(0.4);
+    opacity: 0.4;
+  }
+  40% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes slideUpFade {
+  0% {
+    opacity: 0;
+    transform: translateX(-50%) translateY(12px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+}
+
+/* Leaflet map refinements for clinical theme */
+.leaflet-container {
+  font-family: inherit;
+}
+
+@media print {
+  header,
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+}
